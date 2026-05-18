@@ -1,0 +1,1553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIR Diagnosis — SPT Resilience Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #080c10;
+    --bg2: #0e1318;
+    --bg3: #141b22;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.14);
+    --accent: #c8a96e;
+    --accent2: #e8c98e;
+    --red: #e05252;
+    --amber: #e8a84a;
+    --green: #4cad7c;
+    --blue: #5b9bd5;
+    --text: #e8e2d8;
+    --text2: #9a9186;
+    --text3: #5a5449;
+    --font-head: 'Syne', sans-serif;
+    --font-body: 'IBM Plex Sans', sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+
+  /* NOISE TEXTURE */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrap { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; padding: 0 24px 80px; }
+
+  /* HEADER */
+  .hdr {
+    padding: 48px 0 40px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 40px;
+  }
+  .hdr-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  .hdr h1 {
+    font-family: var(--font-head);
+    font-size: clamp(32px, 5vw, 52px);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    margin-bottom: 16px;
+  }
+  .hdr h1 span { color: var(--accent); }
+  .hdr-sub {
+    font-size: 14px;
+    color: var(--text2);
+    max-width: 560px;
+    line-height: 1.7;
+  }
+  .hdr-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 20px;
+  }
+  .tag {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text3);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 2px;
+  }
+
+  /* STEPPER */
+  .stepper {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    margin-bottom: 40px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+  .step-item {
+    flex: 1;
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text3);
+    border-right: 1px solid var(--border);
+    text-align: center;
+    transition: all 0.2s;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .step-item:last-child { border-right: none; }
+  .step-item.active { color: var(--accent); background: rgba(200,169,110,0.06); }
+  .step-item.done { color: var(--green); }
+
+  /* SECTION LABEL */
+  .section-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--text3);
+    margin-bottom: 16px;
+  }
+
+  /* SCREEN PANELS */
+  .screen { display: none; }
+  .screen.active { display: block; }
+
+  /* INTRO SCREEN */
+  .intro-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+  @media (max-width: 600px) { .intro-grid { grid-template-columns: 1fr; } }
+  .info-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 20px;
+  }
+  .info-card h3 {
+    font-family: var(--font-head);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 8px;
+  }
+  .info-card p { font-size: 13px; color: var(--text2); line-height: 1.6; }
+
+  .spt-badge {
+    display: inline-flex;
+    gap: 0;
+    border: 1px solid var(--border2);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 32px;
+  }
+  .spt-item {
+    padding: 12px 24px;
+    font-family: var(--font-head);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border-right: 1px solid var(--border2);
+    text-align: center;
+  }
+  .spt-item:last-child { border-right: none; }
+  .spt-item span { display: block; font-size: 10px; font-weight: 400; color: var(--text3); font-family: var(--font-mono); margin-top: 2px; letter-spacing: 0.1em; }
+  .spt-item.see { color: var(--blue); }
+  .spt-item.protect { color: var(--red); }
+  .spt-item.thrive { color: var(--green); }
+
+  /* STEPE SELECTOR */
+  .stepe-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+    margin-bottom: 32px;
+  }
+  @media (max-width: 600px) { .stepe-grid { grid-template-columns: 1fr 1fr; } }
+  .stepe-btn {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 16px 8px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.2s;
+    user-select: none;
+  }
+  .stepe-btn:hover { border-color: var(--border2); background: var(--bg3); }
+  .stepe-btn.selected { border-color: var(--accent); background: rgba(200,169,110,0.08); }
+  .stepe-letter {
+    font-family: var(--font-head);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--accent);
+    display: block;
+    margin-bottom: 4px;
+  }
+  .stepe-word {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text3);
+    display: block;
+    margin-bottom: 6px;
+  }
+  .stepe-desc {
+    font-size: 10px;
+    color: var(--text2);
+    line-height: 1.4;
+  }
+
+  /* DIAGNOSTIC SCREEN */
+  .pillar-block {
+    margin-bottom: 28px;
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .pillar-hdr {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .pillar-hdr:hover { background: rgba(255,255,255,0.02); }
+  .pillar-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text3);
+    min-width: 24px;
+  }
+  .pillar-name {
+    font-family: var(--font-head);
+    font-size: 14px;
+    font-weight: 600;
+    flex: 1;
+  }
+  .pillar-score-badge {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 2px;
+    border: 1px solid var(--border);
+    color: var(--text2);
+    min-width: 40px;
+    text-align: center;
+    transition: all 0.2s;
+  }
+  .pillar-body { padding: 20px; display: none; }
+  .pillar-body.open { display: block; }
+
+  .q-item { margin-bottom: 20px; }
+  .q-text {
+    font-size: 13px;
+    color: var(--text);
+    margin-bottom: 10px;
+    line-height: 1.5;
+  }
+  .q-options {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  @media (max-width: 600px) { .q-options { grid-template-columns: 1fr 1fr; } }
+  .q-opt {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 8px 6px;
+    text-align: center;
+    cursor: pointer;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.05em;
+    color: var(--text2);
+    transition: all 0.15s;
+    user-select: none;
+  }
+  .q-opt:hover { border-color: var(--border2); color: var(--text); }
+  .q-opt.sel { border-color: var(--accent); color: var(--accent); background: rgba(200,169,110,0.08); }
+  .q-opt-val {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+    font-family: var(--font-head);
+    color: inherit;
+    margin-bottom: 3px;
+  }
+
+  .progress-bar-wrap {
+    background: var(--border);
+    height: 3px;
+    border-radius: 2px;
+    margin: 12px 0;
+    overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: width 0.4s ease;
+  }
+  .progress-info {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text3);
+    margin-bottom: 24px;
+  }
+
+  /* CONTEXT SCREEN */
+  .context-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  @media (max-width: 600px) { .context-grid { grid-template-columns: 1fr; } }
+  .ctx-field label {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text3);
+    margin-bottom: 8px;
+  }
+  .ctx-field select, .ctx-field input {
+    width: 100%;
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 10px 12px;
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 13px;
+    outline: none;
+    appearance: none;
+    transition: border-color 0.15s;
+  }
+  .ctx-field select:focus, .ctx-field input:focus { border-color: var(--accent); }
+  .ctx-field select option { background: var(--bg2); }
+
+  /* RESULTS */
+  .results-hdr {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 28px;
+    margin-bottom: 24px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 24px;
+    align-items: center;
+  }
+  @media (max-width: 600px) { .results-hdr { grid-template-columns: 1fr; } }
+  .overall-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--text3);
+    margin-bottom: 8px;
+  }
+  .overall-score {
+    font-family: var(--font-head);
+    font-size: 64px;
+    font-weight: 800;
+    line-height: 1;
+    margin-bottom: 6px;
+  }
+  .overall-grade {
+    font-family: var(--font-head);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .score-ring {
+    width: 120px;
+    height: 120px;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .score-ring svg { transform: rotate(-90deg); }
+  .ring-bg { fill: none; stroke: var(--border); stroke-width: 8; }
+  .ring-fill { fill: none; stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset 1s ease; }
+
+  .heatmap-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px;
+    margin-bottom: 28px;
+  }
+  .hm-cell {
+    border-radius: 4px;
+    padding: 14px 12px;
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.15s;
+  }
+  .hm-cell:hover { transform: translateY(-2px); }
+  .hm-cell.critical { background: rgba(224,82,82,0.12); border: 1px solid rgba(224,82,82,0.3); }
+  .hm-cell.vulnerable { background: rgba(232,168,74,0.10); border: 1px solid rgba(232,168,74,0.28); }
+  .hm-cell.stable { background: rgba(76,173,124,0.08); border: 1px solid rgba(76,173,124,0.22); }
+  .hm-cell.strong { background: rgba(91,155,213,0.08); border: 1px solid rgba(91,155,213,0.22); }
+  .hm-num {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--text3);
+    margin-bottom: 4px;
+  }
+  .hm-name {
+    font-family: var(--font-head);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 8px;
+    line-height: 1.3;
+  }
+  .hm-score {
+    font-family: var(--font-head);
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  .hm-cell.critical .hm-score { color: var(--red); }
+  .hm-cell.vulnerable .hm-score { color: var(--amber); }
+  .hm-cell.stable .hm-score { color: var(--green); }
+  .hm-cell.strong .hm-score { color: var(--blue); }
+  .hm-label {
+    font-family: var(--font-mono);
+    font-size: 8px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .hm-cell.critical .hm-label { color: var(--red); }
+  .hm-cell.vulnerable .hm-label { color: var(--amber); }
+  .hm-cell.stable .hm-label { color: var(--green); }
+  .hm-cell.strong .hm-label { color: var(--blue); }
+
+  .legend-row {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 28px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text2);
+  }
+  .legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
+  /* AI ANALYSIS */
+  .ai-block {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    margin-bottom: 16px;
+    overflow: hidden;
+  }
+  .ai-block-hdr {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .ai-block-hdr h3 {
+    font-family: var(--font-head);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .ai-tag {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 2px 8px;
+    border-radius: 2px;
+    background: rgba(200,169,110,0.12);
+    color: var(--accent);
+    border: 1px solid rgba(200,169,110,0.2);
+  }
+  .ai-content {
+    padding: 20px;
+    font-size: 13px;
+    color: var(--text2);
+    line-height: 1.8;
+    white-space: pre-wrap;
+    min-height: 60px;
+  }
+  .ai-loading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 20px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text3);
+  }
+  .pulse {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 1s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* STEPE THREAT MAP */
+  .stepe-threat-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+  @media (max-width: 600px) { .stepe-threat-grid { grid-template-columns: 1fr 1fr; } }
+  .threat-cell {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px 10px;
+    text-align: center;
+  }
+  .threat-letter {
+    font-family: var(--font-head);
+    font-size: 18px;
+    font-weight: 800;
+    margin-bottom: 4px;
+  }
+  .threat-word {
+    font-family: var(--font-mono);
+    font-size: 8px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text3);
+    margin-bottom: 8px;
+  }
+  .threat-bar {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--border);
+    overflow: hidden;
+    margin-bottom: 4px;
+  }
+  .threat-bar-fill { height: 100%; border-radius: 2px; }
+  .threat-pct {
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  /* BUTTONS */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 24px;
+    border-radius: 3px;
+    font-family: var(--font-head);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    border: none;
+    outline: none;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #080c10;
+  }
+  .btn-primary:hover { background: var(--accent2); }
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border2);
+    color: var(--text2);
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-row {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 24px;
+  }
+
+  /* RADAR CHART */
+  #radarCanvas { width: 100%; max-width: 400px; display: block; margin: 0 auto; }
+
+  /* SPOF */
+  .spof-list { list-style: none; }
+  .spof-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .spof-item:last-child { border-bottom: none; }
+  .spof-num {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--red);
+    min-width: 20px;
+    padding-top: 2px;
+  }
+  .spof-name {
+    font-family: var(--font-head);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 2px;
+  }
+  .spof-desc {
+    font-size: 12px;
+    color: var(--text2);
+    line-height: 1.5;
+  }
+
+  /* PRINT */
+  .print-btn {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 100;
+  }
+
+  @media print {
+    body { background: white; color: black; }
+    .btn, .print-btn, .stepper { display: none; }
+  }
+
+  /* SCROLL */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  .divider { height: 1px; background: var(--border); margin: 32px 0; }
+
+  .chart-wrap { position: relative; height: 360px; margin-bottom: 24px; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <!-- HEADER -->
+  <div class="hdr">
+    <div class="hdr-eyebrow">Strategic Intelligence Report</div>
+    <h1>SIR <span>Diagnosis</span></h1>
+    <p class="hdr-sub">The SPT Resilience Engine cross-references macro-environmental shocks against your 11 Controllable Life Pillars to identify asymmetric leverage and single points of failure.</p>
+    <div class="hdr-tags">
+      <span class="tag">S.T.E.P.E. Analysis</span>
+      <span class="tag">11-Pillar Framework</span>
+      <span class="tag">Risk Heatmap</span>
+      <span class="tag">AI Strategic Brief</span>
+    </div>
+  </div>
+
+  <!-- STEPPER -->
+  <div class="stepper" id="stepper">
+    <div class="step-item active" id="step-0">01 · Context</div>
+    <div class="step-item" id="step-1">02 · S.T.E.P.E.</div>
+    <div class="step-item" id="step-2">03 · Diagnostic</div>
+    <div class="step-item" id="step-3">04 · Results</div>
+  </div>
+
+  <!-- SCREEN 0: CONTEXT -->
+  <div class="screen active" id="screen-0">
+
+    <div class="spt-badge">
+      <div class="spt-item see">SEE <span>Situational Clarity</span></div>
+      <div class="spt-item protect">PROTECT <span>Fortify Exposure</span></div>
+      <div class="spt-item thrive">THRIVE <span>Asymmetric Gains</span></div>
+    </div>
+
+    <div class="section-label">Operational Profile</div>
+    <div class="intro-grid">
+      <div class="info-card">
+        <h3>What this diagnoses</h3>
+        <p>Your operational dependence on fragile mainstream systems. Not therapy — tactical intelligence about where you're exposed and how to exploit that exposure.</p>
+      </div>
+      <div class="info-card">
+        <h3>What you get</h3>
+        <p>A Risk Exposure Heatmap across 11 pillars, STEPE threat correlation, single points of failure, and an AI-generated strategic brief.</p>
+      </div>
+    </div>
+
+    <div class="section-label" style="margin-top:28px">Your Operational Context</div>
+    <div class="context-grid">
+      <div class="ctx-field">
+        <label>Primary Role</label>
+        <select id="ctx-role">
+          <option value="">— Select —</option>
+          <option value="individual">Individual / Solopreneur</option>
+          <option value="business-owner">Business Owner / Operator</option>
+          <option value="executive">Executive / Leader</option>
+          <option value="family">Family Unit Lead</option>
+          <option value="investor">Investor / Asset Holder</option>
+        </select>
+      </div>
+      <div class="ctx-field">
+        <label>Geographic Region</label>
+        <select id="ctx-region">
+          <option value="">— Select —</option>
+          <option value="north-america">North America</option>
+          <option value="europe">Europe</option>
+          <option value="asia-pacific">Asia Pacific</option>
+          <option value="latin-america">Latin America</option>
+          <option value="middle-east">Middle East / Africa</option>
+        </select>
+      </div>
+      <div class="ctx-field">
+        <label>Age Bracket</label>
+        <select id="ctx-age">
+          <option value="">— Select —</option>
+          <option value="18-30">18 – 30</option>
+          <option value="31-45">31 – 45</option>
+          <option value="46-60">46 – 60</option>
+          <option value="61+">61 +</option>
+        </select>
+      </div>
+      <div class="ctx-field">
+        <label>Primary Concern</label>
+        <select id="ctx-concern">
+          <option value="">— Select —</option>
+          <option value="financial">Financial Resilience</option>
+          <option value="physical">Physical Security</option>
+          <option value="digital">Digital / Privacy</option>
+          <option value="operational">Business Continuity</option>
+          <option value="all">Comprehensive Review</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="goToStep(1)">Begin S.T.E.P.E. Assessment →</button>
+    </div>
+  </div>
+
+  <!-- SCREEN 1: STEPE -->
+  <div class="screen" id="screen-1">
+    <div class="section-label">S.T.E.P.E. Threat Environment</div>
+    <p style="font-size:13px; color:var(--text2); margin-bottom:24px; line-height:1.7;">Select the macro forces you believe pose the highest threat to your current operational environment. Your selections calibrate threat weighting in the final heatmap.</p>
+
+    <div class="stepe-grid">
+      <div class="stepe-btn" data-stepe="S" onclick="toggleStepe(this)">
+        <span class="stepe-letter">S</span>
+        <span class="stepe-word">Societal</span>
+        <span class="stepe-desc">Demographics, cultural shifts, class mobility, trust collapse</span>
+      </div>
+      <div class="stepe-btn" data-stepe="T" onclick="toggleStepe(this)">
+        <span class="stepe-letter">T</span>
+        <span class="stepe-word">Technological</span>
+        <span class="stepe-desc">AI displacement, surveillance, infrastructure dependency</span>
+      </div>
+      <div class="stepe-btn" data-stepe="E1" onclick="toggleStepe(this)">
+        <span class="stepe-letter">E</span>
+        <span class="stepe-word">Economic</span>
+        <span class="stepe-desc">Inflation, debt cycles, currency debasement, job market</span>
+      </div>
+      <div class="stepe-btn" data-stepe="P" onclick="toggleStepe(this)">
+        <span class="stepe-letter">P</span>
+        <span class="stepe-word">Political</span>
+        <span class="stepe-desc">Regulatory capture, geopolitical instability, policy risk</span>
+      </div>
+      <div class="stepe-btn" data-stepe="E2" onclick="toggleStepe(this)">
+        <span class="stepe-letter">E</span>
+        <span class="stepe-word">Environmental</span>
+        <span class="stepe-desc">Climate disruption, resource scarcity, supply chain fragility</span>
+      </div>
+    </div>
+
+    <div id="stepe-warning" style="display:none; font-family:var(--font-mono); font-size:11px; color:var(--red); margin-bottom:16px;">
+      Select at least one S.T.E.P.E. threat to continue.
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-ghost" onclick="goToStep(0)">← Back</button>
+      <button class="btn btn-primary" onclick="goToStep(2)">Begin 11-Pillar Diagnostic →</button>
+    </div>
+  </div>
+
+  <!-- SCREEN 2: DIAGNOSTIC -->
+  <div class="screen" id="screen-2">
+
+    <div class="progress-info">
+      <span id="q-progress-text">0 of 33 answered</span>
+      <span id="q-pct-text">0%</span>
+    </div>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar-fill" id="q-progress-bar" style="width:0%"></div>
+    </div>
+
+    <div id="pillar-blocks"></div>
+
+    <div id="diag-warning" style="display:none; font-family:var(--font-mono); font-size:11px; color:var(--red); margin-bottom:16px;">
+      Complete all questions to generate your report.
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-ghost" onclick="goToStep(1)">← Back</button>
+      <button class="btn btn-primary" onclick="generateResults()">Generate Risk Report →</button>
+    </div>
+  </div>
+
+  <!-- SCREEN 3: RESULTS -->
+  <div class="screen" id="screen-3">
+
+    <div class="results-hdr">
+      <div>
+        <div class="overall-label">Overall Resilience Score</div>
+        <div class="overall-score" id="overall-score-num" style="color:var(--amber)">—</div>
+        <div class="overall-grade" id="overall-grade" style="color:var(--text2)">Calculating…</div>
+        <div style="font-size:12px; color:var(--text3); margin-top:6px;" id="overall-sub"></div>
+      </div>
+      <div class="score-ring">
+        <svg viewBox="0 0 120 120" width="120" height="120">
+          <circle class="ring-bg" cx="60" cy="60" r="50"/>
+          <circle class="ring-fill" id="ring-fill" cx="60" cy="60" r="50"
+            stroke-dasharray="314" stroke-dashoffset="314" stroke="var(--amber)"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- HEATMAP -->
+    <div class="section-label">Risk Exposure Heatmap — 11 Pillars</div>
+    <div class="legend-row">
+      <div class="legend-item"><div class="legend-dot" style="background:var(--red)"></div> Critical (0–39)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--amber)"></div> Vulnerable (40–59)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--green)"></div> Stable (60–79)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--blue)"></div> Strong (80–100)</div>
+    </div>
+    <div class="heatmap-grid" id="heatmap-grid"></div>
+
+    <!-- RADAR -->
+    <div class="section-label">Pillar Radar</div>
+    <div class="chart-wrap">
+      <canvas id="radarCanvas" role="img" aria-label="Radar chart showing resilience scores across 11 pillars"></canvas>
+    </div>
+
+    <!-- STEPE THREAT CORRELATION -->
+    <div class="section-label">S.T.E.P.E. Threat Exposure</div>
+    <div class="stepe-threat-grid" id="stepe-threat-grid"></div>
+
+    <!-- SINGLE POINTS OF FAILURE -->
+    <div class="ai-block">
+      <div class="ai-block-hdr">
+        <h3>Single Points of Failure</h3>
+        <span class="ai-tag">Priority Targets</span>
+      </div>
+      <div class="ai-content" id="spof-content"></div>
+    </div>
+
+    <!-- AI ANALYSIS -->
+    <div class="ai-block">
+      <div class="ai-block-hdr">
+        <h3>Strategic Intelligence Brief</h3>
+        <span class="ai-tag">AI Analysis</span>
+      </div>
+      <div id="ai-loading" class="ai-loading">
+        <div class="pulse"></div>
+        <span>Generating strategic assessment…</span>
+      </div>
+      <div class="ai-content" id="ai-content" style="display:none"></div>
+    </div>
+
+    <!-- LEVERAGE PLAYS -->
+    <div class="ai-block">
+      <div class="ai-block-hdr">
+        <h3>Asymmetric Leverage Plays</h3>
+        <span class="ai-tag">AI Prescriptive</span>
+      </div>
+      <div id="ai-loading-2" class="ai-loading">
+        <div class="pulse"></div>
+        <span>Identifying leverage opportunities…</span>
+      </div>
+      <div class="ai-content" id="ai-content-2" style="display:none"></div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-ghost" onclick="resetAll()">← Run New Diagnosis</button>
+      <button class="btn btn-primary" onclick="window.print()">Export Report</button>
+    </div>
+
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+
+// ── DATA ────────────────────────────────────────────────────────────────────
+
+const PILLARS = [
+  {
+    id: 1, name: "Place of Living",
+    desc: "Physical security, geographic vulnerability, cost-to-income balance",
+    questions: [
+      { q: "How secure and hardened is your primary residence against intrusion or disaster?", opts: ["Critical exposure","Somewhat exposed","Adequately secured","Hardened & prepared"] },
+      { q: "How dependent is your cost-of-living on a single income source or location?", opts: ["Fully dependent","Mostly dependent","Diversified","Fully independent"] },
+      { q: "Do you have a viable relocation or bug-out plan if your current base becomes untenable?", opts: ["No plan","Thinking about it","Partial plan","Tested & ready"] }
+    ]
+  },
+  {
+    id: 2, name: "Practical Skills",
+    desc: "Emergency resourcefulness, first aid, technical problem-solving",
+    questions: [
+      { q: "Can you perform emergency first aid, triage, or basic medical intervention?", opts: ["No capability","Basic awareness","Trained","Certified & practiced"] },
+      { q: "How resourceful are you without modern infrastructure (power, water, supply chain)?", opts: ["Completely reliant","Low resourcefulness","Moderately capable","Fully autonomous"] },
+      { q: "How broad is your technical problem-solving — mechanical, electrical, digital?", opts: ["Single domain","Narrow range","Decent breadth","Wide & adaptive"] }
+    ]
+  },
+  {
+    id: 3, name: "Moral Framework",
+    desc: "Philosophical discipline, core value alignment, emotional sovereignty",
+    questions: [
+      { q: "How clearly defined and consciously held are your core operating principles?", opts: ["Undefined","Vague awareness","Defined","Explicit & stress-tested"] },
+      { q: "How well do you maintain emotional sovereignty under sustained pressure or crisis?", opts: ["Reactive","Mostly reactive","Controlled","Disciplined"] },
+      { q: "Are your daily decisions aligned with your stated values — or are there systemic contradictions?", opts: ["Major gaps","Notable gaps","Mostly aligned","Fully coherent"] }
+    ]
+  },
+  {
+    id: 4, name: "Legal & Admin",
+    desc: "Encrypted document governance, regulatory compliance, rights literacy",
+    questions: [
+      { q: "How protected and organised are your critical legal documents and contracts?", opts: ["Disorganized/exposed","Partial order","Reasonably secure","Encrypted & backed up"] },
+      { q: "How well do you understand your legal rights, obligations, and regulatory exposure?", opts: ["Very limited","Basic knowledge","Solid understanding","Expert-level literacy"] },
+      { q: "Do you have documented succession, power of attorney, or operational continuity protocols?", opts: ["Nothing in place","Started process","Partial coverage","Fully documented"] }
+    ]
+  },
+  {
+    id: 5, name: "Health Management",
+    desc: "Sleep hygiene, functional fitness, preventative maintenance",
+    questions: [
+      { q: "How optimised is your sleep, recovery, and physical maintenance routine?", opts: ["Poor/ignored","Inconsistent","Functional","Systemised"] },
+      { q: "How capable is your physical body under operational stress, exertion, or emergency load?", opts: ["Significant deficits","Below baseline","Adequate","Strong & resilient"] },
+      { q: "How proactive is your approach to preventative health — screenings, nutrition, diagnostics?", opts: ["Reactive only","Occasional","Moderate","Systematic"] }
+    ]
+  },
+  {
+    id: 6, name: "Digital Security",
+    desc: "Hardened OpSec, 2FA protocols, zero-knowledge data backups",
+    questions: [
+      { q: "How hardened is your personal and professional digital infrastructure against breach?", opts: ["Minimal protection","Basic hygiene","Solid protocols","Military-grade OpSec"] },
+      { q: "How well are your critical data, credentials, and communications protected and backed up?", opts: ["Single points of failure","Partial backup","Most data protected","Zero-knowledge redundancy"] },
+      { q: "Are your online identities, financial accounts, and devices compartmentalised and monitored?", opts: ["No compartmentalisation","Partial separation","Reasonably isolated","Fully siloed"] }
+    ]
+  },
+  {
+    id: 7, name: "Economic Capital",
+    desc: "Skill redundancy, liquid emergency funds, asset allocation",
+    questions: [
+      { q: "How many months of liquid emergency capital can you operate on without income?", opts: ["Under 1 month","1–3 months","3–6 months","6+ months"] },
+      { q: "How diversified are your income streams, skills, and assets across different risk profiles?", opts: ["Single source","2 sources","Multiple streams","Asymmetric portfolio"] },
+      { q: "How well insulated are your assets from inflation, currency debasement, or systemic shocks?", opts: ["Fully exposed","Partially hedged","Reasonably hedged","Hard-asset protected"] }
+    ]
+  },
+  {
+    id: 8, name: "Social Architecture",
+    desc: "Reciprocal community networks, circle curation, conflict mitigation",
+    questions: [
+      { q: "How robust and reciprocal is your close-circle network — people who will actually show up?", opts: ["Isolated","Thin network","Adequate circle","Dense & loyal"] },
+      { q: "How consciously do you curate who has access to your time, attention, and proximity?", opts: ["No curation","Reactive curation","Active screening","Systematic gatekeeping"] },
+      { q: "How capable are you at de-escalating conflict and managing adversarial relationships?", opts: ["Avoidant/reactive","Limited tools","Competent","Skilled operator"] }
+    ]
+  },
+  {
+    id: 9, name: "Tactical Autonomy",
+    desc: "Active situational awareness, de-escalation, physical self-defense",
+    questions: [
+      { q: "How developed is your situational awareness in unfamiliar, crowded, or hostile environments?", opts: ["Oblivious","Minimal awareness","Alert","Heightened & trained"] },
+      { q: "How capable are you of defending yourself or others in a physical confrontation?", opts: ["No capability","Basic instinct","Some training","Trained & tested"] },
+      { q: "Do you maintain an everyday carry or tactical preparedness kit for real-world contingencies?", opts: ["Nothing","Minimal","Standard loadout","Comprehensive system"] }
+    ]
+  },
+  {
+    id: 10, name: "Signature Management",
+    desc: "Privacy decoupling, visual blending, data broker elimination",
+    questions: [
+      { q: "How much of your personal data, address, and financial information is publicly accessible?", opts: ["Fully exposed","Significant exposure","Reasonably limited","Near-invisible"] },
+      { q: "Have you actively removed yourself from data brokers, social media trails, and surveillance systems?", opts: ["Not started","Partial removal","Mostly scrubbed","Fully decoupled"] },
+      { q: "How effectively do you blend into your environment and avoid becoming a target — digitally or physically?", opts: ["High visibility","Some exposure","Low profile","Ghost protocol"] }
+    ]
+  },
+  {
+    id: 11, name: "Strategic Influence",
+    desc: "Tactical empathy, asymmetric negotiation, rapport building",
+    questions: [
+      { q: "How effectively do you negotiate, persuade, or reframe positions in high-stakes situations?", opts: ["Weak position","Reactive","Competent","Asymmetric advantage"] },
+      { q: "How well do you read people — intentions, motivations, tells, and hidden agendas?", opts: ["Poor reader","Basic sense","Good intuition","Intelligence-grade"] },
+      { q: "How deliberately do you build and maintain strategic alliances that compound over time?", opts: ["No strategy","Ad hoc","Intentional","Architected system"] }
+    ]
+  }
+];
+
+const STEPE_DATA = {
+  S: { label: "Societal", color: "#c8a96e" },
+  T: { label: "Technological", color: "#5b9bd5" },
+  E1: { label: "Economic", color: "#e05252" },
+  P: { label: "Political", color: "#b46fbf" },
+  E2: { label: "Environmental", color: "#4cad7c" }
+};
+
+// STEPE to pillar exposure mapping
+const STEPE_PILLAR_MAP = {
+  S: [3,8,9,11],     // Moral, Social, Tactical, Influence
+  T: [6,10,7,4],     // Digital, Signature, Economic, Legal
+  E1: [7,4,1,2],     // Economic, Legal, Place, Skills
+  P: [4,10,3,1],     // Legal, Signature, Moral, Place
+  E2: [1,2,5,7]      // Place, Skills, Health, Economic
+};
+
+// STATE
+let answers = {}; // pillar_idx -> q_idx -> score (0-3)
+let selectedStepe = new Set();
+let radarChart = null;
+
+// ── STEP NAVIGATION ──────────────────────────────────────────────────────────
+
+function goToStep(n) {
+  if (n === 1) {
+    // Validate context
+    const role = document.getElementById('ctx-role').value;
+    const region = document.getElementById('ctx-region').value;
+    if (!role || !region) {
+      alert('Please select your Primary Role and Geographic Region to continue.');
+      return;
+    }
+  }
+  if (n === 2) {
+    if (selectedStepe.size === 0) {
+      document.getElementById('stepe-warning').style.display = 'block';
+      return;
+    }
+    document.getElementById('stepe-warning').style.display = 'none';
+    buildPillarBlocks();
+  }
+  if (n === 3) return; // handled by generateResults()
+
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + n).classList.add('active');
+
+  document.querySelectorAll('.step-item').forEach((el, i) => {
+    el.classList.remove('active', 'done');
+    if (i < n) el.classList.add('done');
+    if (i === n) el.classList.add('active');
+  });
+
+  window.scrollTo(0, 0);
+}
+
+// ── STEPE TOGGLE ─────────────────────────────────────────────────────────────
+
+function toggleStepe(el) {
+  const key = el.dataset.stepe;
+  if (selectedStepe.has(key)) {
+    selectedStepe.delete(key);
+    el.classList.remove('selected');
+  } else {
+    selectedStepe.add(key);
+    el.classList.add('selected');
+  }
+}
+
+// ── BUILD PILLAR BLOCKS ───────────────────────────────────────────────────────
+
+function buildPillarBlocks() {
+  const container = document.getElementById('pillar-blocks');
+  if (container.children.length > 0) return;
+
+  PILLARS.forEach((pillar, pi) => {
+    const block = document.createElement('div');
+    block.className = 'pillar-block';
+    block.id = 'pillar-' + pi;
+
+    const hdr = document.createElement('div');
+    hdr.className = 'pillar-hdr';
+    hdr.innerHTML = `
+      <span class="pillar-num">0${pillar.id}</span>
+      <span class="pillar-name">${pillar.name}</span>
+      <span class="pillar-score-badge" id="pbadge-${pi}">—</span>
+    `;
+    hdr.onclick = () => togglePillar(pi);
+
+    const body = document.createElement('div');
+    body.className = 'pillar-body' + (pi === 0 ? ' open' : '');
+    body.id = 'pbody-' + pi;
+
+    let qhtml = `<p style="font-size:12px;color:var(--text3);margin-bottom:16px;font-family:var(--font-mono);letter-spacing:0.05em;">${pillar.desc}</p>`;
+    pillar.questions.forEach((q, qi) => {
+      qhtml += `<div class="q-item">
+        <div class="q-text">${q.q}</div>
+        <div class="q-options">
+          ${q.opts.map((opt, oi) => `
+            <div class="q-opt" data-p="${pi}" data-q="${qi}" data-v="${oi}" onclick="selectAnswer(this)">
+              <span class="q-opt-val">${oi}</span>${opt}
+            </div>
+          `).join('')}
+        </div>
+      </div>`;
+    });
+
+    body.innerHTML = qhtml;
+    block.appendChild(hdr);
+    block.appendChild(body);
+    container.appendChild(block);
+  });
+}
+
+function togglePillar(pi) {
+  const body = document.getElementById('pbody-' + pi);
+  body.classList.toggle('open');
+}
+
+function selectAnswer(el) {
+  const pi = parseInt(el.dataset.p);
+  const qi = parseInt(el.dataset.q);
+  const v = parseInt(el.dataset.v);
+
+  // Deselect siblings
+  el.parentElement.querySelectorAll('.q-opt').forEach(o => o.classList.remove('sel'));
+  el.classList.add('sel');
+
+  if (!answers[pi]) answers[pi] = {};
+  answers[pi][qi] = v;
+
+  updateProgress();
+  updatePillarBadge(pi);
+}
+
+function updateProgress() {
+  let total = 0;
+  PILLARS.forEach((_, pi) => {
+    if (answers[pi]) total += Object.keys(answers[pi]).length;
+  });
+  const max = PILLARS.reduce((a, p) => a + p.questions.length, 0);
+  const pct = Math.round((total / max) * 100);
+
+  document.getElementById('q-progress-text').textContent = `${total} of ${max} answered`;
+  document.getElementById('q-pct-text').textContent = pct + '%';
+  document.getElementById('q-progress-bar').style.width = pct + '%';
+}
+
+function updatePillarBadge(pi) {
+  const pillar = PILLARS[pi];
+  const pAnswers = answers[pi] || {};
+  const count = Object.keys(pAnswers).length;
+  const badge = document.getElementById('pbadge-' + pi);
+
+  if (count === pillar.questions.length) {
+    const sum = Object.values(pAnswers).reduce((a, v) => a + v, 0);
+    const score = Math.round((sum / (pillar.questions.length * 3)) * 100);
+    badge.textContent = score;
+    badge.style.color = scoreColor(score);
+    badge.style.borderColor = scoreColor(score);
+  } else {
+    badge.textContent = `${count}/${pillar.questions.length}`;
+  }
+}
+
+function scoreColor(s) {
+  if (s < 40) return 'var(--red)';
+  if (s < 60) return 'var(--amber)';
+  if (s < 80) return 'var(--green)';
+  return 'var(--blue)';
+}
+
+function scoreClass(s) {
+  if (s < 40) return 'critical';
+  if (s < 60) return 'vulnerable';
+  if (s < 80) return 'stable';
+  return 'strong';
+}
+
+function scoreLabel(s) {
+  if (s < 40) return 'Critical';
+  if (s < 60) return 'Vulnerable';
+  if (s < 80) return 'Stable';
+  return 'Strong';
+}
+
+// ── GENERATE RESULTS ─────────────────────────────────────────────────────────
+
+function generateResults() {
+  // Validate all answered
+  const allAnswered = PILLARS.every((p, pi) => {
+    return answers[pi] && Object.keys(answers[pi]).length === p.questions.length;
+  });
+
+  if (!allAnswered) {
+    document.getElementById('diag-warning').style.display = 'block';
+    // Scroll to first unanswered
+    for (let pi = 0; pi < PILLARS.length; pi++) {
+      const pAnswers = answers[pi] || {};
+      if (Object.keys(pAnswers).length < PILLARS[pi].questions.length) {
+        document.getElementById('pillar-' + pi).scrollIntoView({ behavior: 'smooth' });
+        document.getElementById('pbody-' + pi).classList.add('open');
+        break;
+      }
+    }
+    return;
+  }
+
+  document.getElementById('diag-warning').style.display = 'none';
+
+  // Compute scores
+  const pillarScores = PILLARS.map((p, pi) => {
+    const sum = Object.values(answers[pi]).reduce((a, v) => a + v, 0);
+    return Math.round((sum / (p.questions.length * 3)) * 100);
+  });
+
+  const overall = Math.round(pillarScores.reduce((a, v) => a + v, 0) / pillarScores.length);
+
+  // Switch to results
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-3').classList.add('active');
+  document.querySelectorAll('.step-item').forEach((el, i) => {
+    el.classList.remove('active', 'done');
+    if (i < 3) el.classList.add('done');
+    if (i === 3) el.classList.add('active');
+  });
+
+  window.scrollTo(0, 0);
+
+  // Populate overall
+  document.getElementById('overall-score-num').textContent = overall;
+  document.getElementById('overall-score-num').style.color = scoreColor(overall);
+  document.getElementById('overall-grade').textContent = scoreLabel(overall);
+  document.getElementById('overall-grade').style.color = scoreColor(overall);
+  document.getElementById('overall-sub').textContent = gradeDesc(overall);
+
+  // Ring animation
+  setTimeout(() => {
+    const fill = document.getElementById('ring-fill');
+    const circumference = 314;
+    const offset = circumference - (overall / 100) * circumference;
+    fill.style.strokeDashoffset = offset;
+    fill.style.stroke = scoreColorHex(overall);
+  }, 200);
+
+  // Heatmap
+  buildHeatmap(pillarScores);
+
+  // STEPE threats
+  buildStepeThreat(pillarScores);
+
+  // SPOF
+  buildSPOF(pillarScores);
+
+  // Radar
+  setTimeout(() => buildRadar(pillarScores), 300);
+
+  // AI analysis
+  callAI(pillarScores, overall);
+}
+
+function gradeDesc(s) {
+  if (s < 40) return 'High systemic exposure. Immediate remediation required across multiple pillars.';
+  if (s < 60) return 'Significant vulnerabilities present. Strategic hardening recommended.';
+  if (s < 80) return 'Operational resilience established. Optimize gaps for asymmetric advantage.';
+  return 'High-agency operator. Focus on leverage amplification and offensive positioning.';
+}
+
+function scoreColorHex(s) {
+  if (s < 40) return '#e05252';
+  if (s < 60) return '#e8a84a';
+  if (s < 80) return '#4cad7c';
+  return '#5b9bd5';
+}
+
+function buildHeatmap(scores) {
+  const grid = document.getElementById('heatmap-grid');
+  grid.innerHTML = '';
+  PILLARS.forEach((p, i) => {
+    const s = scores[i];
+    const cls = scoreClass(s);
+    const cell = document.createElement('div');
+    cell.className = `hm-cell ${cls}`;
+    cell.innerHTML = `
+      <div class="hm-num">PILLAR 0${p.id}</div>
+      <div class="hm-name">${p.name}</div>
+      <div class="hm-score">${s}</div>
+      <div class="hm-label">${scoreLabel(s)}</div>
+    `;
+    grid.appendChild(cell);
+  });
+}
+
+function buildStepeThreat(scores) {
+  const grid = document.getElementById('stepe-threat-grid');
+  grid.innerHTML = '';
+  const keys = ['S','T','E1','P','E2'];
+
+  keys.forEach(key => {
+    const data = STEPE_DATA[key];
+    const isSelected = selectedStepe.has(key);
+    const exposedPillars = STEPE_PILLAR_MAP[key] || [];
+    const avgScore = exposedPillars.reduce((a, pid) => a + scores[pid-1], 0) / exposedPillars.length;
+    const threatPct = isSelected ? Math.round(100 - avgScore) : Math.round((100 - avgScore) * 0.5);
+
+    const cell = document.createElement('div');
+    cell.className = 'threat-cell';
+    cell.style.borderColor = isSelected ? data.color + '44' : '';
+    cell.innerHTML = `
+      <div class="threat-letter" style="color:${data.color}">${key === 'E2' ? 'E' : key.replace('E1','E')}</div>
+      <div class="threat-word">${data.label}</div>
+      <div class="threat-bar">
+        <div class="threat-bar-fill" style="width:${threatPct}%; background:${data.color}"></div>
+      </div>
+      <div class="threat-pct" style="color:${data.color}">${threatPct}% exposure</div>
+      ${isSelected ? '<div style="font-family:var(--font-mono);font-size:8px;color:var(--text3);margin-top:4px;">ACTIVE THREAT</div>' : ''}
+    `;
+    grid.appendChild(cell);
+  });
+}
+
+function buildSPOF(scores) {
+  const sorted = scores.map((s, i) => ({ idx: i, score: s, pillar: PILLARS[i] }))
+    .filter(x => x.score < 60)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, 5);
+
+  const spofContent = document.getElementById('spof-content');
+
+  if (sorted.length === 0) {
+    spofContent.textContent = 'No critical single points of failure detected. Maintain current posture and focus on optimization.';
+    return;
+  }
+
+  let html = '<ul class="spof-list">';
+  sorted.forEach((item, i) => {
+    const urgency = item.score < 40 ? '⚠ CRITICAL' : '▲ VULNERABLE';
+    const color = item.score < 40 ? 'var(--red)' : 'var(--amber)';
+    html += `<li class="spof-item">
+      <span class="spof-num">#${i+1}</span>
+      <div>
+        <div class="spof-name">${item.pillar.name} <span style="font-family:var(--font-mono);font-size:10px;color:${color};margin-left:8px;">${urgency} · ${item.score}/100</span></div>
+        <div class="spof-desc">${item.pillar.desc}</div>
+      </div>
+    </li>`;
+  });
+  html += '</ul>';
+  spofContent.innerHTML = html;
+}
+
+function buildRadar(scores) {
+  if (radarChart) { radarChart.destroy(); radarChart = null; }
+
+  const canvas = document.getElementById('radarCanvas');
+  const labels = PILLARS.map(p => p.name);
+
+  radarChart = new Chart(canvas, {
+    type: 'radar',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: 'Resilience Score',
+        data: scores,
+        backgroundColor: 'rgba(200,169,110,0.08)',
+        borderColor: '#c8a96e',
+        borderWidth: 1.5,
+        pointBackgroundColor: scores.map(s => scoreColorHex(s)),
+        pointBorderColor: 'transparent',
+        pointRadius: 4,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        r: {
+          min: 0, max: 100,
+          ticks: {
+            count: 5,
+            color: '#5a5449',
+            font: { family: 'IBM Plex Mono', size: 9 },
+            backdropColor: 'transparent'
+          },
+          grid: { color: 'rgba(255,255,255,0.05)' },
+          pointLabels: {
+            color: '#9a9186',
+            font: { family: 'IBM Plex Sans', size: 11 }
+          },
+          angleLines: { color: 'rgba(255,255,255,0.05)' }
+        }
+      }
+    }
+  });
+}
+
+// ── AI CALLS ─────────────────────────────────────────────────────────────────
+
+async function callAI(scores, overall) {
+  const role = document.getElementById('ctx-role').value;
+  const region = document.getElementById('ctx-region').value;
+  const age = document.getElementById('ctx-age').value;
+  const concern = document.getElementById('ctx-concern').value;
+
+  const scoreBreakdown = PILLARS.map((p, i) => `${p.name}: ${scores[i]}/100 (${scoreLabel(scores[i])})`).join('\n');
+  const activeThreats = [...selectedStepe].map(k => STEPE_DATA[k].label).join(', ');
+  const criticalPillars = PILLARS.filter((_, i) => scores[i] < 40).map(p => p.name).join(', ') || 'None';
+  const vulnerablePillars = PILLARS.filter((_, i) => scores[i] >= 40 && scores[i] < 60).map(p => p.name).join(', ') || 'None';
+
+  const systemPrompt = `You are the SIR (Streetwise Intel Resilience) strategic intelligence engine. 
+You provide blunt, high-agency, operator-grade analysis — not therapy, not generic advice. 
+You speak like a seasoned intelligence analyst crossed with a street-level strategist. 
+You see fragility as opportunity. You never moralize. You prescribe leverage and asymmetric moves.
+Keep your tone direct, tactical, and specific. No fluff. No hedging.`;
+
+  const userPrompt = `OPERATOR PROFILE:
+Role: ${role} | Region: ${region} | Age: ${age} | Primary Concern: ${concern}
+Overall Resilience Score: ${overall}/100
+
+PILLAR SCORES:
+${scoreBreakdown}
+
+ACTIVE S.T.E.P.E. THREATS: ${activeThreats}
+CRITICAL PILLARS (0-39): ${criticalPillars}
+VULNERABLE PILLARS (40-59): ${vulnerablePillars}
+
+Write a 4-paragraph Strategic Intelligence Brief:
+1. Overall threat posture assessment — what does this operator's profile actually mean at street level
+2. The 2-3 most dangerous interdependencies between their weak pillars and the STEPE threats they face
+3. Specific non-conformist moves they should make in the next 30 days to reduce exposure
+4. The long-game — how their current setup either compounds or bleeds their position over 12-24 months
+
+Be specific. Be ruthless. Be useful.`;
+
+  const prompt2 = `Based on the same operator profile with scores:
+${scoreBreakdown}
+
+Identify their top 3 asymmetric leverage opportunities — places where a small, unconventional move creates outsized resilience gain. 
+
+For each opportunity:
+- Name the move (2-5 words)
+- Why it's asymmetric (what they gain vs cost)
+- The specific first action (concrete, not vague)
+
+Format each as a numbered section. Be tactical and streetwise — not academic.`;
+
+  // Call 1: Strategic Brief
+  try {
+    const r1 = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userPrompt }]
+      })
+    });
+    const d1 = await r1.json();
+    const text1 = d1.content?.map(c => c.text || '').join('') || 'Analysis unavailable.';
+    document.getElementById('ai-loading').style.display = 'none';
+    document.getElementById('ai-content').style.display = 'block';
+    document.getElementById('ai-content').textContent = text1;
+  } catch(e) {
+    document.getElementById('ai-loading').style.display = 'none';
+    document.getElementById('ai-content').style.display = 'block';
+    document.getElementById('ai-content').textContent = 'Strategic brief generation failed. Check API connectivity.';
+  }
+
+  // Call 2: Leverage Plays
+  try {
+    const r2 = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: prompt2 }]
+      })
+    });
+    const d2 = await r2.json();
+    const text2 = d2.content?.map(c => c.text || '').join('') || 'Leverage analysis unavailable.';
+    document.getElementById('ai-loading-2').style.display = 'none';
+    document.getElementById('ai-content-2').style.display = 'block';
+    document.getElementById('ai-content-2').textContent = text2;
+  } catch(e) {
+    document.getElementById('ai-loading-2').style.display = 'none';
+    document.getElementById('ai-content-2').style.display = 'block';
+    document.getElementById('ai-content-2').textContent = 'Leverage analysis generation failed. Check API connectivity.';
+  }
+}
+
+// ── RESET ────────────────────────────────────────────────────────────────────
+
+function resetAll() {
+  answers = {};
+  selectedStepe = new Set();
+
+  document.getElementById('pillar-blocks').innerHTML = '';
+  document.querySelectorAll('.stepe-btn').forEach(b => b.classList.remove('selected'));
+  document.getElementById('ctx-role').value = '';
+  document.getElementById('ctx-region').value = '';
+  document.getElementById('ctx-age').value = '';
+  document.getElementById('ctx-concern').value = '';
+  document.getElementById('q-progress-bar').style.width = '0%';
+  document.getElementById('q-progress-text').textContent = '0 of 33 answered';
+  document.getElementById('q-pct-text').textContent = '0%';
+
+  if (radarChart) { radarChart.destroy(); radarChart = null; }
+
+  goToStep(0);
+}
+
+</script>
+</body>
+</html>
